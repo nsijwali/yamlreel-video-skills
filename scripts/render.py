@@ -4,6 +4,9 @@
 Usage: render.py SPEC [--stage preview|final|all] [--out DIR] [--format F] [--contact-frames N]
                       [--voice-url URL] [--allow-warnings]
 
+Part of the yamlreel-video-skills skill that ships inside yamlreel (`yamlreel skill path`). Renders with --no-voice
+unless --voice-url names a local server.
+
 Stdlib only. Exit codes: 0 ok, 1 yamlreel error/timeout/OS error, 2 preflight refused, 3 warnings block the final
 render, 4 usage error (bad arguments). The last stdout line is `RESULT {json}`, also on refusals and usage errors.
 Default output folder: <spec folder>/out. $YAMLREEL_RENDER_TIMEOUT (seconds) overrides every subprocess timeout (values <= 1 are ignored).
