@@ -10,30 +10,47 @@ finished short video: YouTube Shorts / Reels / TikTok (vertical 1080x1920), land
 
 <sub>Contact sheet of `examples/system-design-rate-limiter.yaml`, rendered with `--no-voice`.</sub>
 
+## This repo is a mirror
+
+The skill's source of truth is `yamlreel/skills/yamlreel-video-skills/` in [nsijwali/yamlreel](https://github.com/nsijwali/yamlreel).
+This repo is a read-only mirror of that folder, kept at the root so skill directories can list it. Send pull requests to
+yamlreel, not here. `tests/check_mirror.py` fails if any file differs from the copy inside the installed yamlreel.
+
 ## Requirements
 
 - macOS or Linux (Windows is untested upstream and unsupported for now)
 - Python 3.10+
-- `yamlreel>=0.3.2,<0.4` (installed by `scripts/check_setup.py --install`, with ffmpeg via the `yamlreel[ffmpeg]` extra). The skill needs the `story` command, `render --contact-frames` and the newer scene types (meter, tree and timeline arrive in 0.3.1); `check_setup.py` probes for them and says `upgrade yamlreel` if they are missing. The range lives in one place, `MIN_VERSION`/`MAX_EXCLUSIVE` in `scripts/check_setup.py`.
+- `yamlreel>=0.3.7` with the `yamlreel[ffmpeg]` extra. Until 0.3.7 is on PyPI, install from GitHub:
+  `pip install "yamlreel[ffmpeg] @ git+https://github.com/nsijwali/yamlreel"`. `scripts/check_setup.py` probes the version
+  and features and says how to upgrade.
 - DejaVu fonts: macOS `brew install --cask font-dejavu`; Debian/Ubuntu `sudo apt install fonts-dejavu-core`
 
 ## Install
 
-**The target folder name must be `yamlreel-video-skills`** (it has to match the `name` in `SKILL.md`; the GitHub repo should be named `yamlreel-video-skills` too):
+Easiest: yamlreel ships the skill itself.
 
 ```bash
-git clone https://github.com/nsijwali/yamlreel-video-skills ~/.claude/skills/yamlreel-video-skills
-python3 ~/.claude/skills/yamlreel-video-skills/scripts/check_setup.py            # reports what is missing
-python3 ~/.claude/skills/yamlreel-video-skills/scripts/check_setup.py --install  # creates ~/.yamlreel/venv and pip installs yamlreel
+pip install "yamlreel[ffmpeg] @ git+https://github.com/nsijwali/yamlreel"
+yamlreel skill install                          # ~/.claude/skills/yamlreel-video-skills
+yamlreel skill install --dest ~/.agents/skills  # other agents
 ```
 
-Project-scoped: clone into `.claude/skills/yamlreel-video-skills` instead. The installer never installs fonts or system
-packages; it prints the command for you to run.
+Without pip, either of these works. **The target folder name must be `yamlreel-video-skills`** (it has to match the
+`name` in `SKILL.md`):
+
+```bash
+npx skills add nsijwali/yamlreel-video-skills
+git clone https://github.com/nsijwali/yamlreel-video-skills ~/.claude/skills/yamlreel-video-skills
+```
+
+Keep one copy: two folders with the same name load twice. Then run
+`python3 ~/.claude/skills/yamlreel-video-skills/scripts/check_setup.py` to see what is missing.
 
 ## Use
 
-Ask your agent, for example: "make a 15 second Short about Python f-string debugging". The skill clarifies the brief,
-writes an outline, drafts a spec with `yamlreel story`, previews it, checks the contact sheet, renders the final video
+Ask your agent, for example: "make a 15 second Short about Python f-string debugging". The skill asks one round of
+questions (or just decides, if you say so), writes a short treatment (idea, hook, key terms, facts) for your approval, drafts
+a spec with `yamlreel story`, previews it, checks the contact sheet, renders the final video
 and hands back the paths and share copy. See `SKILL.md` for the workflow and `references/` for details.
 
 By hand, from your project folder (never your home folder) and with the full script path:
@@ -58,9 +75,9 @@ error or timeout, 2 preflight refused, 3 preview warnings block the final render
 | `SKILL.md` | agent instructions and frontmatter |
 | `scripts/check_setup.py` | environment check, optional install, smoke render |
 | `scripts/render.py` | preflight (no TODOs, secrets or remote voice URLs; refuses home and `/`), validate, preview, final render |
-| `references/` | scene types, writing guide, troubleshooting, optional voiceover, optional polish (audit, sound effects) |
+| `references/` | directing principles and critic rubric, scene types, writing guide, troubleshooting, optional voiceover, optional polish (audit, sound effects) |
 | `examples/` | system-design explainer, code tip, product launch (all render with `--no-voice`) |
-| `tests/e2e.py` | renders every example, validates every snippet, checks preflight and hygiene |
+| `tests/check_mirror.py` | checks that this repo matches the skill bundled in yamlreel |
 
 ## Safety
 
@@ -70,8 +87,8 @@ rendering, nothing is uploaded, and no voice, watermark or personal file is bund
 ## Tests
 
 ```bash
-python3 tests/e2e.py --preview   # fast
-python3 tests/e2e.py             # full renders
+python3 tests/check_mirror.py          # identical to `yamlreel skill path`?
+python3 tests/check_mirror.py --smoke  # also one preview render
 ```
 
 ## License

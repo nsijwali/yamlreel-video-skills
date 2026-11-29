@@ -1,8 +1,8 @@
 # Optional polish: audit and sound effects
 
-Only for yamlreel releases that have the `audit` and `polish` commands. Check with `yamlreel audit --help`; if it
-fails, skip this file (do not raise the required version for it). They work on a finished `video.mp4` and never
-change the spec or the render.
+`audit` and `polish` work on a finished `video.mp4` and never change the spec or the render. For sound effects,
+prefer `sfx:` cues in the spec (with a top-level `mix:`, see `scene-types.md` and `directing.md`) and use `polish --sfx`
+only for a video you cannot re-render.
 
 ## When to use
 - The user asks for sound effects, louder or quieter audio, or a Shorts/Reels loop.

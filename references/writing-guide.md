@@ -5,6 +5,9 @@
 - 30-45s: one idea plus up to 3 steps.
 - Never over 60s for #Shorts (yamlreel adds `#Shorts` to vertical clips up to 60s).
 - Scene lengths: `type` 3s, `bullets` 2-2.5s per bullet plus 1s, `code` 6-9s, `stat` 3.5-5s, `cta` 5-6s.
+- Hold rule, used everywhere in this skill: a piece of text stays on screen for **max(2 s, 1 s + 0.3 s x words)**,
+  counted from when it has finished arriving (the last typed character, the last staggered item). Never exit or replace
+  it sooner. A scene's `seconds` is at least the sum of the holds of what it shows.
 
 ## Hook (first 3 seconds)
 - Open with a relatable problem the viewer has met, shown on screen, not the topic name: "A test passes alone, then fails in
@@ -38,21 +41,18 @@ DELIVERY NOTES
   intake."), so the idea survives with the sound off.
 - Number the beats with a small section tag above the headline ("01 / THE BURST", "05 / WHEN THE LINE KEEPS GROWING").
   This is the `kicker` field on data scenes (`bullets`, `code`, `diagram`, `table`, `array`, `meter`, `grid`, `tree`,
-  `timeline`); it needs yamlreel 0.3.2 or newer. On older versions put the tag in the headline text instead.
+  `timeline`).
 - Show a growing backlog, a filling cache or a draining budget with a `meter` bar so the viewer watches the number
   climb, instead of stacking items over a label (stacked items can collide with the label above them).
 - End with a two-option question that is easy to answer in one word: a `cta` scene with two `answers` ("A short wait" or
   "A timeout") is easier to answer in a comment than an open question.
 
-## Cover and share copy
-- Cover (hook frame): thin inset frame; top row with the channel name left and a series tag ("TOPIC / 01") right over a
-  hairline; a kicker in the accent colour; a three-line bold serif headline with the last word in the accent; the
-  diagram; a bold tracked caption; a one-line footer tagline.
+## Share copy
 - Share copy: a benefit-led title ("5 Design Patterns That Solve Everyday Engineering Headaches"), one sentence naming
-  the items, then three hashtags (`#Shorts` plus two topic tags).
+  the items, then three hashtags (`#Shorts` plus two topic tags). `render.py` writes `share-copy.txt` from `meta`.
 
 ## Pacing
-- Reveal one thing at a time (bullets, diagram edges with `at`). Nothing appears and vanishes in under 2s.
+- Reveal one thing at a time (bullets, diagram edges with `at`). Nothing appears and vanishes before its hold is over.
 - Vary scene types: do not put three `bullets` scenes in a row.
 - Use `transition` sparingly; the default fade is fine.
 
