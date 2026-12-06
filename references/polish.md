@@ -1,8 +1,8 @@
 # Optional polish: audit and sound effects
 
-Only for yamlreel releases that have the `audit` and `polish` commands. Check with `yamlreel audit --help`; if it
-fails, skip this file (do not raise the required version for it). They work on a finished `video.mp4` and never
-change the spec or the render.
+`audit` and `polish` work on a finished `video.mp4` and never change the spec or the render. For sound effects,
+prefer `sfx:` cues in the spec (with a top-level `mix:`, see `scene-types.md` and `directing.md`) and use `polish --sfx`
+only for a video you cannot re-render.
 
 ## When to use
 - The user asks for sound effects, louder or quieter audio, or a Shorts/Reels loop.
@@ -16,8 +16,13 @@ yamlreel polish video.mp4 --sfx videos/<slug>/sfx.yaml --out video-polished.mp4
 ```
 
 - `audit` prints `ok`/`warn`: loudness against -14 LUFS (within 2), true peak (warn above -1 dBTP), loop
-  (last frame should lead into the first), and the 60 s Shorts limit for vertical video.
+  (last frame should lead into the first), and the Shorts length (it warns above 180 s; 60 s is only a tip).
 - `polish --loudness -14` normalises and limits peaks; the result is close to the target, not exact. Re-run `audit` on it.
+- A quieter target leaves more peak headroom for voice-led videos: `polish --loudness -17`, then
+  `audit --target-lufs -17`. Keep one target across a series so the videos match.
+- The loop warning matters only for a video meant to replay (Shorts, Reels); for other videos, report it and move on.
+- `audit` refuses videos over 3 minutes (its loop check reads every frame), so it reports nothing for them. Their
+  loudness is set by `polish --loudness` but not measured by yamlreel; say so in the report.
 - `polish --sfx` mixes timed effects. `sfx.yaml`:
 
   ```yaml

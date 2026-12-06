@@ -1,11 +1,17 @@
 # Scene types
 
-Every scene takes `type`, `seconds`, and optionally `caption` (lower third), `narration` (string, or `false` for
-silent), `step`, `transition`, `energy`. For voiced renders also `subtitles` (bool), `keywords` (words to highlight in
-the subtitles), `narration_words` (path to a JSON file of `{word, start, end}` entries) and `narration_audio` (path
-to a .wav file); keep both files next to the spec. Unknown keys are errors. `bullets`, `table`, `array` and `tree` reveal
-their items with `stagger` (seconds between items). Each block below is validated by `tests/e2e.py`
-(wrapped as the only scene of a spec).
+Every scene is one `- type: <name>` item in `scenes:`. Each `## <type>` section below has a snippet that
+`tests/test_skill_bundle.py` validates, so copy it. Unknown keys are errors, and the error lists the allowed ones.
+
+## Common fields
+Every scene takes `type`, `seconds`, and optionally `caption` (lower third), `narration` (a string, or `false` for
+silent), `step` (badge label), `transition`, `energy` (`low|mid|high`: how many music layers play) and `sfx` (needs a
+top-level `mix:`, see Spec-level keys). Data scenes (`bullets`, `code`, `diagram`, `table`, `array`, `meter`, `grid`,
+`tree`, `timeline`) also take `kicker`, a tag of up to 48 characters such as `"01 / THE BURST"` above the title; a
+`title` scene has `eyebrow` instead. For voiced renders there is also `subtitles` (bool), `keywords` (words to highlight
+in the subtitles), `narration_words` (path to a JSON file of `{word, start, end}` entries) and `narration_audio` (path
+to a .wav file); keep both files next to the spec. `bullets`, `table`, `array` and `tree` reveal their items with
+`stagger` (seconds between items).
 
 ## title
 Eyebrow, title, subtitle and URL easing in line by line. Fields: `title`, `eyebrow`, `subtitle`, `url`.
@@ -181,11 +187,120 @@ color`. `flash`: `node, at, text, color`. Do not draw two labelled edges on the 
 ## shot
 A screenshot of a public https URL or a local image next to the spec, with a slow camera move. A URL needs
 `pip install "yamlreel[capture]"` and `playwright install chromium`, which this skill does not set up: prefer local
-images. Fields: `source`, `title`, `fit: cover|card`, `zoom: [from, to]`, `focus: [x, y]`.
+images. Fields: `source`, `title`, `fit: cover|card`, `zoom: [from, to]`, `focus: [x, y]` (fractions of the
+source image, `[0, 0]` = top-left; the point the camera moves toward, which matters only once `zoom` is above 1), `focus_to: [x, y]` (where the focus drifts to by the end).
 ```yaml
 - type: shot
   source: https://example.com
   fit: card
-  zoom: [1.0, 1.2]
+  zoom: [1.0, 1.06]
+  focus: [0.45, 0.25]
   seconds: 5
+```
+- Keep the move subtle: `zoom` ends at 1.08 or less on screenshots of pages and apps, and starts at 1.0. Measure
+  `focus` on the source image (not on the rendered frame) at the thing the narration names, so the zoom moves toward
+  it and never crops it off. A move nobody notices is right.
+- Use `fit: card` for UI and app screenshots (the whole image stays visible); `fit: cover` only for photos whose edges
+  carry nothing.
+- A full web page is unreadable in vertical. Crop the image to the part that matters before rendering, or show the
+  facts as a big-type image made for the frame (name, one number, one line) and keep the page for landscape.
+- Open every image before rendering. Dark screenshots (dark mode, dim photos, device screens) read darker in the frame: brighten
+  them first, and keep the original next to the edited copy.
+
+## grid
+A matrix of cells (`#` foreground, `.` card, `o` accent) that is revealed, stained, loses cells and gets them back, with
+a status line and outlines. Fields: `title`, `kicker`, `cells` (1-33 equal-length rows; **quote every row that starts
+with `#`**), `seed`, `steps` (up to 40, in time order; each has `at` and exactly one of `reveal: sweep|pop`,
+`stain: [row, col]` with `radius`, `clear_stain`, `lose`, `recover`, `status`, `outline: [r0, c0, r1, c1]`, `unmark`,
+`fail`). Steps are replayed at load, so recovering cells that are not lost is an error.
+```yaml
+- type: grid
+  title: One stain, still readable
+  cells: ["#.#.#", ".#.#.", "#.o.#", ".#.#.", "#.#.#"]
+  steps:
+    - {at: 0.3, reveal: sweep, seconds: 1}
+    - {at: 2.0, stain: [2, 2], radius: 1.5, seconds: 1}
+    - {at: 3.5, clear_stain: true}
+    - {at: 4.5, recover: all}
+    - {at: 6.0, status: Recovered, color: accent}
+  seconds: 8
+```
+
+## lineart
+An ink-on-paper scene: `kind: presenter` (default) has a figure walk in and point at a hook line; `kind: carry` has one
+figure per item carry data to a drum. Fields: `kind`, `text` (presenter), `items` (carry, 1-6). It needs
+`yamlreel[capture]` and a Chromium, Chrome or Edge. Without one the scene is drawn as a typed line, the preview warns
+and `render.py` exits 3, so this skill passes `--no-lineart` to `yamlreel story` and does not write `lineart` scenes
+unless the user has the browser set up.
+```yaml
+- type: lineart
+  kind: carry
+  items: [Users, Orders, Payments]
+```
+
+## motion
+Text, rectangles, circles, arrows, paths and groups that enter, move, pulse and exit, drawn natively with no browser.
+Fields: `elements` (up to 60), `title`, `stagger`, `flash`, `camera`, `quality`. An element has a `kind`, `x`/`y` (frame
+fractions of its centre; `vx`/`vy` for vertical), `at` (seconds in the scene; always set it, the default auto-stagger
+is hard to cue), `enter` (`none|fade|slide-up|slide-down|slide-left|slide-right|pop|draw`), `emphasis`, `end`/`exit` and
+`moves`. In vertical keep every element at `y <= 0.69`, clear of the Shorts buttons.
+```yaml
+- type: motion
+  title: A cache hit
+  elements:
+    - {id: card, kind: rect, w: 640, h: 140, y: 0.4, at: 0.4, enter: slide-up}
+    - {kind: text, text: "HIT in 0.3 ms", color: accent, y: 0.4, at: 0.4, enter: slide-up}
+    - {kind: text, text: "Stop guessing.", size: 90, y: 0.6, at: 1.4, split: words, stagger: 0.12, enter: pop}
+  flash: [{node: card, at: 2.4, text: found, color: accent}]
+  sfx:
+    - {at: 0.4, sound: pop}
+  seconds: 5
+```
+
+## Spec-level keys
+Top-level keys of the spec, outside `scenes:`. `yamlreel story` writes most of them for you.
+
+Themes: editorial, midnight, studio, sumi, washi
+- `midnight`: dark, sans-serif. The skill's default.
+- `studio`: dark indigo gradient, cyan accent, red `accent2`. A polished look for Shorts.
+- `sumi`: dark ink, restrained.
+- `washi`: warm paper. Use it when cells or code must look printed (for example a scannable QR grid).
+- `editorial`: cream paper, ink black, burnt-orange accent, serif headings. Keep the accent for large text.
+- A custom theme keeps one theme's fonts and changes its colours. Name it under `themes:`, set `extends`, then select
+  it with `theme:`. Keep a series (part 1, part 2) on the same custom theme so the videos match.
+  ```yaml
+  themes:
+    series: {extends: studio, bg: "#0b1220", fg: "#e8eef8", muted: "#8c9bb4", accent: "#4f9dff", accent2: "#ffc457"}
+  theme: series
+  scenes:
+    - {type: type, text: Part two, seconds: 3}
+  ```
+
+Music styles: ambient, drive, koto, lofi, none, piano, pulse
+- Set it with `music: {style: lofi, seed: 7}`. A fixed `seed` keeps renders identical. `none` is silent.
+- `drive` and `lofi` add or drop layers by scene `energy`; `koto` ignores it.
+
+`mix:` turns on a mastered audio path (loudness target, true-peak limiter). It is required for `sfx:`, which gives a
+scene timed sound cues: `at` (seconds from the scene start), `sound` and optional `gain`, `pitch` and `seconds`. The
+`sound` names are `click`, `pop`, `tick`, `thud`, `riser`, `hit`, `ding`, `drip`, `whoosh`, `swell`, `stinger`,
+`deny`, `hush` (the music drops out), `creak`, `spark`, `scribble`, `shutter`, `zip` and `chime`. The mix path takes
+videos of at most 600 s. Other keys: `meta` (`title`, `description`, `tags`), `formats`, `transition`, `watermark`,
+`voiceover`, `subtitles`.
+```yaml
+theme: studio
+formats: [vertical]
+meta:
+  title: A tiny sound-designed card
+  tags: [demo]
+music: {style: drive, seed: 7}
+mix: true
+scenes:
+  - type: motion
+    seconds: 6
+    energy: high
+    elements:
+      - {kind: text, text: "429", size: 160, color: accent2, y: 0.4, at: 3.0, enter: pop}
+    sfx:
+      - {at: 2.2, sound: hush, seconds: 0.6}
+      - {at: 3.0, sound: hit, gain: 0.8}
 ```

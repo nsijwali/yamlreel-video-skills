@@ -4,11 +4,13 @@
 Usage: check_setup.py [--install] [--json]
 
 Stdlib only. Runs on Python 3.8+ so it can report "Python too old" instead of crashing.
-Exit 0 when every check passes, 1 otherwise.
+Exit 0 when every check passes, 1 otherwise. A `skill-copy` warning (this folder differs from the one inside the
+installed yamlreel) never fails the run.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -21,25 +23,34 @@ from pathlib import Path
 from typing import NamedTuple
 
 MIN_PY = (3, 10)
-# The yamlreel version this skill needs. The single source of truth: --install, the version check, SKILL.md,
-# README.md (tests/e2e.py asserts both quote VERSION_SPEC) and CI all derive from these two constants.
-# 0.3.0 added `story`, --contact-frames, table/array/cta, stagger/count, transition/energy and music styles;
-# 0.3.1 added the meter, tree and timeline scenes; 0.3.2 is the first release with the grid scene and `kicker`. Keep the CI pin (YAMLREEL_SPEC) and the two doc strings in sync when this changes.
-MIN_VERSION = (0, 3, 2)
-MAX_EXCLUSIVE = (0, 4, 0)
-VERSION_SPEC = ">=%s,<%d.%d" % (".".join(map(str, MIN_VERSION)), MAX_EXCLUSIVE[0], MAX_EXCLUSIVE[1])
+# The oldest yamlreel with every feature the references use (grid, motion, mix/sfx with foley cues, the studio
+# theme and the `skill` command; 0.3.6 on PyPI has none of the last four). There is no ceiling on purpose: the copy of this skill that ships inside yamlreel 0.4 must accept
+# yamlreel 0.4. A yamlreel test asserts MIN_VERSION <= yamlreel.__version__. SKILL.md quotes VERSION_SPEC.
+MIN_VERSION = (0, 3, 7)
+VERSION_SPEC = ">=%s" % ".".join(map(str, MIN_VERSION))
 PIN = "yamlreel[ffmpeg]" + VERSION_SPEC
 # Optional pip requirement override (CI installs yamlreel main from git until the release is on PyPI).
 SPEC_ENV = "YAMLREEL_SPEC"
-UPGRADE_MSG = ("this skill needs a yamlreel with `story` and `render --contact-frames` (%s); upgrade yamlreel: "
-               "pip install --upgrade \"%s\"" % (VERSION_SPEC, PIN))
+# Until yamlreel 0.3.7 is on PyPI, an older install can only be upgraded from GitHub. Delete GIT_UPGRADE then.
+GIT_UPGRADE = 'pip install --upgrade "yamlreel[ffmpeg] @ git+https://github.com/nsijwali/yamlreel"'
+
+
+def upgrade_msg(version_text: str = "") -> str:
+    """The upgrade hint: the GitHub line while the installed version is below the floor (or unknown)."""
+    ver = parse_version(version_text)
+    how = GIT_UPGRADE if ver is None or ver < MIN_VERSION else 'pip install --upgrade "%s"' % PIN
+    return ("this skill needs yamlreel %s (with `story`, `render --contact-frames`, grid, motion and mix); upgrade yamlreel "
+            "(only with the user's yes): %s" % (VERSION_SPEC, how))
+
+
 FONTS = ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSansMono.ttf")
 PY_CANDIDATES = ("python3.13", "python3.12", "python3.11", "python3.10", "python3")
 SMOKE_SPEC = "theme: midnight\nformats: [square]\nscenes:\n  - type: title\n    title: Setup check\n    seconds: 1\n"
-# Validated (not rendered) by probe_features: every feature the skill's references rely on that older builds lack.
-PROBE_SPEC = """theme: midnight
+# Validated (not rendered) by probe_features: the features the skill's references rely on that older builds lack.
+PROBE_SPEC = """theme: studio
 formats: [square]
 music: {style: lofi, seed: 7}
+mix: true
 scenes:
   - type: table
     columns: [id, name]
@@ -50,33 +61,23 @@ scenes:
     energy: mid
     transition: fade
     seconds: 3
-  - type: array
-    items: [a, b]
+  - type: grid
+    cells: ["#.#", ".#.", "#.#"]
     steps:
-      - {at: 1.0, push: c}
+      - {at: 0.3, reveal: sweep}
+    seconds: 3
+  - type: motion
+    elements:
+      - {kind: text, text: Hello, at: 0.4}
+    sfx:
+      - {at: 1.0, sound: hush, seconds: 0.5}
+      - {at: 2.0, sound: hit}
+      - {at: 2.5, sound: creak}
     seconds: 3
   - type: cta
     question: Which one?
     answers: [A, B]
     transition: slide
-    seconds: 3
-  - type: meter
-    capacity: 4
-    start: 4
-    steps:
-      - {at: 1.0, level: 1}
-    seconds: 3
-  - type: tree
-    nodes:
-      - {id: a, label: A}
-      - {id: b, label: B, parent: a}
-    seconds: 3
-  - type: timeline
-    axis: {from: 0, to: 10, unit: s, ticks: 5}
-    events:
-      - {x: 2, at: 0.5}
-    window:
-      - {at: 1.0, range: [0, 5]}
     seconds: 3
 """
 
@@ -90,14 +91,18 @@ def venv_bin(venv: Path, name: str) -> Path:
 
 
 def candidates() -> "list[str]":
-    """Existing yamlreel binaries in priority order: $YAMLREEL_BIN, the skill venv, then PATH."""
+    """Existing yamlreel binaries in priority order: $YAMLREEL_BIN, PATH, then the skill venv.
+
+    PATH comes before the venv: a pip user ran `yamlreel skill install` from the PATH yamlreel, so that one must win
+    over a stale venv left behind by an earlier `--install`. The venv is the fallback for installs from GitHub.
+    """
     found: "list[str]" = []
     env = os.environ.get("YAMLREEL_BIN")
     paths = [env] if env else []
-    paths.append(str(venv_bin(default_venv(), "yamlreel")))
     on_path = shutil.which("yamlreel")
     if on_path:
         paths.append(on_path)
+    paths.append(str(venv_bin(default_venv(), "yamlreel")))
     for c in paths:
         if c not in found and Path(c).exists():
             found.append(c)
@@ -208,9 +213,9 @@ def probe_features(ym: str) -> "tuple[bool, str]":
             return False, "cannot probe %s: %s" % (ym, e)
     if v.returncode != 0:
         lines = (v.stderr or v.stdout).strip().splitlines()
-        return False, "cannot validate a spec using table, array, cta, meter, tree, timeline, stagger, transition, energy and music lofi: %s" % (
+        return False, "cannot validate a spec using grid, motion, mix with sfx cues, theme studio, table, cta, stagger, transition and energy: %s" % (
             lines[-1] if lines else "exit %d" % v.returncode)
-    return True, "`story`, `render --contact-frames` and the newer scene types present"
+    return True, "`story`, `render --contact-frames`, grid, motion and mix present"
 
 
 class Assessment(NamedTuple):
@@ -219,7 +224,6 @@ class Assessment(NamedTuple):
     text: str
     feat_ok: bool
     feat_detail: str
-    unreleased: bool
     error: str
 
 
@@ -243,21 +247,18 @@ def assess(ym: str) -> Assessment:
 
 
 def _assess(ym: str) -> Assessment:
-    """Version in range (or an unreleased build older than MIN_VERSION that has the features) and features present."""
+    """Version at least MIN_VERSION (no ceiling) and the features present."""
     try:
         r = subprocess.run([ym, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as e:
-        return Assessment(False, False, "", False, "version unknown", False, "cannot run %s: %s" % (ym, e))
+        return Assessment(False, False, "", False, "version unknown", "cannot run %s: %s" % (ym, e))
     text = (r.stdout + r.stderr).strip()
     ver = parse_version(text)
     runs = r.returncode == 0 and ver is not None
     if not runs:
-        return Assessment(False, False, text, False, "version unknown", False, "")
-    in_range = MIN_VERSION <= ver < MAX_EXCLUSIVE
+        return Assessment(False, False, text, False, "version unknown", "")
     feat_ok, feat_detail = probe_features(ym)
-    # Features are what matter: a main-branch build that still reports an older number but has them passes.
-    unreleased = feat_ok and ver < MIN_VERSION
-    return Assessment(feat_ok and (in_range or unreleased), True, text, feat_ok, feat_detail, unreleased, "")
+    return Assessment(feat_ok and ver >= MIN_VERSION, True, text, feat_ok, feat_detail, "")
 
 
 def resolution_check(ym: str) -> "dict | None":
@@ -267,7 +268,7 @@ def resolution_check(ym: str) -> "dict | None":
         return None
     return check("resolution", False,
                  "checked %s but render.py would run %s" % (ym, resolved or "nothing"),
-                 "unset $YAMLREEL_BIN or point it at the checked binary (order: $YAMLREEL_BIN, skill venv, PATH)")
+                 "unset $YAMLREEL_BIN or point it at the checked binary (order: $YAMLREEL_BIN, PATH, skill venv)")
 
 
 def downgrade_when_smoke_passes(checks: "list[dict]") -> None:
@@ -301,16 +302,9 @@ def run_checks(preferred: "str | None" = None) -> "tuple[list[dict], str | None]
         if a.error:
             checks.append(check("yamlreel", False, a.error, install_fix))
         else:
-            checks.append(check("features", a.feat_ok, a.feat_detail, UPGRADE_MSG))
+            checks.append(check("features", a.feat_ok, a.feat_detail, upgrade_msg(a.text)))
             detail = "%s at %s" % (a.text or "unknown version", ym)
-            if a.unreleased:
-                detail += " (unreleased build: older than %s but has the required features)" % VERSION_SPEC
-            ver = parse_version(a.text)
-            fix = UPGRADE_MSG + "   or: " + install_fix
-            if ver is not None and ver >= MAX_EXCLUSIVE:
-                detail += " (newer than this skill supports: %s)" % VERSION_SPEC
-                fix = "downgrade or pin yamlreel to %s: pip install \"%s\"" % (VERSION_SPEC, PIN)
-            checks.append(check("yamlreel", usable, detail, fix))
+            checks.append(check("yamlreel", usable, detail, upgrade_msg(a.text) + "   or: " + install_fix))
     else:
         checks.append(check("yamlreel", False, "no usable yamlreel found (looked at $YAMLREEL_BIN, %s, PATH)" % venv_bin(venv, "yamlreel"), install_fix))
 
@@ -325,10 +319,51 @@ def run_checks(preferred: "str | None" = None) -> "tuple[list[dict], str | None]
         mismatch = resolution_check(ym)
         if mismatch:
             checks.append(mismatch)
+        checks.append(skill_copy_check(ym))
     else:
         checks.append(check("smoke-render", False, "skipped: yamlreel is not usable", install_fix))
     downgrade_when_smoke_passes(checks)
     return checks, ym
+
+
+def skill_digest(folder: Path) -> str:
+    """One hash over the sorted relative paths and bytes of a skill folder, skipping caches."""
+    h = hashlib.sha256()
+    for p in sorted(folder.rglob("*")):
+        rel = p.relative_to(folder)
+        if "__pycache__" in rel.parts or p.suffix == ".pyc" or not p.is_file():
+            continue
+        h.update(rel.as_posix().encode("utf-8") + b"\0")
+        h.update(p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def skill_copy_check(ym: str) -> dict:
+    """Warn (never fail) when this folder differs from the skill inside the installed yamlreel."""
+    mine_shown = Path(os.path.abspath(__file__)).parent.parent
+    mine = mine_shown.resolve()
+    try:
+        r = subprocess.run([ym, "skill", "path"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return check("skill-copy", True, "skipped (cannot run `skill path`: %s)" % e)
+    if r.returncode == 2:  # argparse: no such command
+        return check("skill-copy", True, "skipped (this yamlreel has no skill command)")
+    theirs = Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+    if theirs is None or not theirs.is_dir():
+        c = check("skill-copy", True, "yamlreel could not locate its bundled skill (%s)" % ((r.stderr or r.stdout).strip() or "exit %d" % r.returncode),
+                  "reinstall yamlreel")
+        c["warning"] = True
+        return c
+    if mine == theirs.resolve() or skill_digest(mine) == skill_digest(theirs):
+        return check("skill-copy", True, "same as the skill inside yamlreel")
+    in_git = any((d / ".git").exists() for d in (mine, *mine.parents))
+    fix = ("this copy is inside a git checkout: update it with git" if in_git
+           else "yamlreel skill install --force --dest %s" % mine_shown.parent)
+    c = check("skill-copy", True, "this copy differs from the one in %s (%s)" % (
+        (subprocess.run([ym, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT).stdout.strip() or "yamlreel"), theirs),
+        fix)
+    c["warning"] = True
+    return c
 
 
 def smoke_render(ym: str) -> dict:
